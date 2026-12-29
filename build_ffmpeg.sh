@@ -105,7 +105,6 @@ for entry in "${SELECTED_ABIS[@]}"; do
     )
 
     # Preserve the legacy per-library layout (libs/ffmpeg/lib/<component>/<ABI>).
-    local component
     for component in "${FFMPEG_COMPONENTS[@]}"; do
         mkdir -p "$OUTPUT_DIR/ffmpeg/lib/$component/$ABI"
         cp -f "$OUT_LIB"/"$component"*.so "$OUTPUT_DIR/ffmpeg/lib/$component/$ABI/"
