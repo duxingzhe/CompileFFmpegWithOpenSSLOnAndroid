@@ -11,7 +11,8 @@ BUILD_DIR="$PROJECT_ROOT/build"
 OUTPUT_DIR="$PROJECT_ROOT/libs"
 
 # Override via environment, e.g. NDK=/path/to/ndk ANDROID_API=24 JOBS=8 ./build_openssl.sh all
-NDK="${NDK:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-$HOME/Program/android-ndk-r28c}}}"
+# Empty by default so detect_ndk() can auto-discover the SDK NDK.
+NDK="${NDK:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
 ANDROID_API="${ANDROID_API:-22}"
 
 log()  { printf '\n\033[1;36m==>\033[0m %s\n' "$*"; }
@@ -71,7 +72,7 @@ detect_host_tag() {
 
 detect_jobs() {
     if command -v sysctl >/dev/null 2>&1 && sysctl -n hw.physicalcpu 2>/dev/null; then
-        return
+        return 0
     elif command -v nproc >/dev/null 2>&1; then
         nproc
     else
@@ -80,14 +81,21 @@ detect_jobs() {
 }
 
 detect_ndk() {
-    [[ -z "${NDK:-}${ANDROID_NDK_HOME:-}${ANDROID_NDK_ROOT:-}" ]] || return
+    # An explicit NDK / ANDROID_NDK_HOME / ANDROID_NDK_ROOT always wins.
+    if [[ -n "$NDK" ]]; then
+        return 0
+    fi
 
-    # Fall back to the newest side-by-side NDK installed by Android Studio.
-    local sdk dir
+    # Otherwise try the newest side-by-side NDK installed by Android Studio.
+    local sdk latest
     for sdk in "${ANDROID_SDK_HOME:-}" "${ANDROID_HOME:-}" "$HOME/Library/Android/sdk" "$HOME/Android/Sdk"; do
-        [[ -n "$sdk" && -d "$sdk/ndk" ]] || continue
-        dir="$(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-        [[ -n "$dir" ]] && { NDK="$dir"; return; }
+        if [[ -n "$sdk" && -d "$sdk/ndk" ]]; then
+            latest="$(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1 || true)"
+            if [[ -n "$latest" ]]; then
+                NDK="$latest"
+                return 0
+            fi
+        fi
     done
     NDK="$HOME/Program/android-ndk-r28c"
 }
@@ -128,13 +136,13 @@ select_abis() {
     SELECTED_ABIS=()
     if [[ "$target" == "all" ]]; then
         SELECTED_ABIS=("${SUPPORTED_ABIS[@]}")
-        return
+        return 0
     fi
     local entry
     for entry in "${SUPPORTED_ABIS[@]}"; do
         if [[ "${entry%%|*}" == "$target" ]]; then
             SELECTED_ABIS=("$entry")
-            return
+            return 0
         fi
     done
     die "Unsupported ABI: $target (supported: arm64-v8a, x86_64, all)"
