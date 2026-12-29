@@ -6,7 +6,7 @@
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
-FFMPEG_VERSION="${FFMPEG_VERSION:-8.0}"
+FFMPEG_VERSION="${FFMPEG_VERSION:-9.1}"
 FFMPEG_URL="https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.bz2"
 PATCH_FILE="$PROJECT_ROOT/patches/patch_fix_ffmpeg_lib_name.txt"
 FFMPEG_COMPONENTS=(libavcodec libavdevice libavfilter libavformat libavutil libswresample libswscale)

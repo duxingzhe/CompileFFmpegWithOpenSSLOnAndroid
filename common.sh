@@ -13,7 +13,7 @@ OUTPUT_DIR="$PROJECT_ROOT/libs"
 # Override via environment, e.g. NDK=/path/to/ndk ANDROID_API=24 JOBS=8 ./build_openssl.sh all
 # Empty by default so detect_ndk() can auto-discover the SDK NDK.
 NDK="${NDK:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
-ANDROID_API="${ANDROID_API:-22}"
+ANDROID_API="${ANDROID_API:-25}"
 
 log()  { printf '\n\033[1;36m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mWARNING:\033[0m %s\n' "$*" >&2; }
@@ -33,7 +33,7 @@ Usage: $(basename "$0") <arm64-v8a|x86_64|all>
 
 Environment variables:
   NDK=/path/to/android-ndk   Android NDK root (or ANDROID_NDK_HOME / ANDROID_NDK_ROOT)
-  ANDROID_API=22             Minimum Android API level (21+ required for 64-bit ABIs)
+  ANDROID_API=25             Minimum Android API level (21+ required for 64-bit ABIs)
   JOBS=N                     Parallel make jobs (default: CPU core count)
   VERBOSE=1                  Print full compiler/linker commands
 EOF
