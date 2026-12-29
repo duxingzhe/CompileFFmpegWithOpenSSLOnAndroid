@@ -1,103 +1,99 @@
-#!/bin/bash
-# Cross-compile environment for Android
-#
+#!/usr/bin/env bash
+# Cross-compile OpenSSL (shared) for Android ABI(s).
+# Usage: ./build_openssl.sh <arm64-v8a|x86_64|all>
+# Common options and environment variables are described in common.sh.
 
-export WORKING_DIR=`pwd`
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
-export NDK=/home/luxuan/Program/android-ndk-r28c
+OPENSSL_VERSION="${OPENSSL_VERSION:-3.5.3}"
+OPENSSL_URL="https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VERSION}/openssl-${OPENSSL_VERSION}.tar.gz"
 
-export ANDROID_NDK_ROOT=$NDK
+select_abis "${1:-}"
+require_tools curl tar make perl
+setup_ndk
 
-export ANDROID_NDK_HOME=$NDK
+ARCHIVE="$SOURCE_DIR/openssl-${OPENSSL_VERSION}.tar.gz"
+SRC="$SOURCE_DIR/openssl-android"
+download_and_extract "$OPENSSL_URL" "$ARCHIVE" "$SRC"
 
-if [ $# -ne 1 ];
-  then echo "illegal number of parameters"
-  echo "usage: build_openssl.sh TARGET"
-  exit 1
-fi
+[[ ! -f "$SRC/configdata.pm" ]] || die "In-source build found in $SRC; remove configdata.pm before using out-of-tree builds"
 
-export TARGET=$1
+for entry in "${SELECTED_ABIS[@]}"; do
+    set_abi_vars "$entry"
+    log "Building OpenSSL ${OPENSSL_VERSION} for ${ABI} (API ${ANDROID_API})"
 
-OPENSSL_VERSION="3.5.3" #1.0.2j #"1.1.0c"
+    WORK_DIR="$BUILD_DIR/openssl/$ABI"
+    OUT_LIB="$OUTPUT_DIR/openssl/lib/$ABI"
+    OUT_INC="$OUTPUT_DIR/openssl/include/$ABI"
 
-TOP_ROOT=`pwd`
-BUILD_DIR=${TOP_ROOT}/libs/openssl
-SOURCE=${TOP_ROOT}/src
-SOURCE_OPENSSL=$SOURCE/openssl-android
-mkdir -p ${BUILD_DIR}
-mkdir -p ${SOURCE}
-mkdir -p ${SOURCE_OPENSSL}
+    # Each ABI gets its own out-of-tree build directory: no make clean,
+    # no interference between ABIs, safe to re-run.
+    rm -rf "$WORK_DIR" "$OUT_LIB" "$OUT_INC"
+    mkdir -p "$WORK_DIR" "$OUT_LIB" "$OUT_INC" "$OUT_LIB/pkgconfig"
 
-cd $SOURCE
+    (
+        cd "$WORK_DIR"
+        # Per OpenSSL NOTES-ANDROID.md: ANDROID_NDK_ROOT + NDK clang on PATH,
+        # Configure derives the target compiler from -D__ANDROID_API__=N.
+        "$SRC/Configure" "$OPENSSL_TARGET" \
+            -U__ANDROID_API__ -D__ANDROID_API__="$ANDROID_API" \
+            -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 \
+            shared no-ssl3 no-comp no-engine no-apps no-tests \
+            || die "OpenSSL Configure failed for $ABI"
 
-if [ ! -e "openssl-${OPENSSL_VERSION}.tar.gz" ]; then
-  echo "Downloading openssl-${OPENSSL_VERSION}.tar.gz"
-  curl -LO https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VERSION}/openssl-${OPENSSL_VERSION}.tar.gz
-  tar -xvf openssl-${OPENSSL_VERSION}.tar.gz -C $SOURCE_OPENSSL --strip-components=1
-else
-  echo "Using openssl-${OPENSSL_VERSION}.tar.gz"
-fi
+        # Android's linker cannot load versioned .so names (libssl.so.3).
+        # SHLIB_VERSION_NUMBER= produces plain libssl.so / libcrypto.so with
+        # matching DT_SONAME (OpenSSL 3.x).
+        make -j"$JOBS" ${VERBOSE:+V=1} SHLIB_VERSION_NUMBER= build_libs
+    )
 
-#if [ -d openssl-${OPENSSL_VERSION} ]
-#then
-#    rm -rf openssl-${OPENSSL_VERSION}
-#fi
+    for lib in libcrypto.so libssl.so; do
+        [[ -f "$WORK_DIR/$lib" ]] || die "Expected $lib not found in $WORK_DIR"
+        cp -Lf "$WORK_DIR/$lib" "$OUT_LIB/"
+    done
+    "$TOOLCHAIN/bin/llvm-strip" --strip-unneeded "$OUT_LIB/libcrypto.so" "$OUT_LIB/libssl.so"
 
-function build_one
-{
+    # Generated headers live in the build dir; static headers in the source dir.
+    cp -R "$SRC/include/." "$OUT_INC/"
+    if [[ -d "$WORK_DIR/include" ]]; then
+        cp -R "$WORK_DIR/include/." "$OUT_INC/"
+    fi
+    find "$OUT_INC" -name '*.in' -delete
 
-INSTALL_DIR=$BUILD_DIR/build/$ABI
-mkdir -p ${INSTALL_DIR}
+    # pkg-config metadata so FFmpeg (and other projects) can detect OpenSSL reliably.
+    cat > "$OUT_LIB/pkgconfig/libcrypto.pc" <<EOF
+prefix=$OUTPUT_DIR/openssl
+libdir=$OUT_LIB
+includedir=$OUT_INC
 
-cd $SOURCE_OPENSSL
+Name: libcrypto
+Description: OpenSSL crypto library
+Version: $OPENSSL_VERSION
+Libs: -L\${libdir} -lcrypto
+Cflags: -I\${includedir}
+EOF
+    cat > "$OUT_LIB/pkgconfig/libssl.pc" <<EOF
+prefix=$OUTPUT_DIR/openssl
+libdir=$OUT_LIB
+includedir=$OUT_INC
 
-API=22
-CC=clang
-PATH=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH
+Name: libssl
+Description: OpenSSL SSL/TLS library
+Version: $OPENSSL_VERSION
+Requires: libcrypto
+Libs: -L\${libdir} -lssl
+Cflags: -I\${includedir}
+EOF
+    cat > "$OUT_LIB/pkgconfig/openssl.pc" <<EOF
+prefix=$OUTPUT_DIR/openssl
+libdir=$OUT_LIB
+includedir=$OUT_INC
 
-export CC=clang
+Name: OpenSSL
+Description: Secure Sockets Layer and cryptography libraries
+Version: $OPENSSL_VERSION
+Requires: libssl libcrypto
+EOF
 
-if [ $TARGET == "x86_64" ]
-then
-    ./Configure android-x86_64 -D__ANDROID_API__=$API shared no-ssl3 no-comp no-engine --openssldir=$INSTALL_DIR --prefix=$INSTALL_DIR
-elif [ $TARGET == "arm64-v8a" ]
-then
-   ./Configure android-arm64 -D__ANDROID_API__=$API shared no-ssl3 no-comp no-engine --openssldir=$INSTALL_DIR --prefix=$INSTALL_DIR
-fi
-
-make clean
-make depend
-make CALC_VERSIONS="SHLIB_COMPAT=; SHLIB_SOVER=" MAKE="make -e" all
-
-echo $ANDROID_TOOLCHAIN
-echo $PREBUILT/bin
-
-mkdir -p $INSTALL_DIR/lib
-echo "place-holder make target for avoiding symlinks" >> $INSTALL_DIR/lib/link-shared
-make SHLIB_EXT=.so install_sw
-#make install CC=$PREBUILT/bin/$HOST-gcc RANLIB=$PREBUILT/bin/$HOST-ranlib
-
-# copy the binaries
-OPENSSL_LIB_DIR=$BUILD_DIR/lib/$ABI
-OPENSSL_INCLUDE_DIR=$BUILD_DIR/include/$ABI
-mkdir -p ${OPENSSL_LIB_DIR}
-mkdir -p ${OPENSSL_INCLUDE_DIR}
-cp -r $INSTALL_DIR/lib/*.so 	${OPENSSL_LIB_DIR}/.
-cp -r $INSTALL_DIR/include/* 	${OPENSSL_INCLUDE_DIR}/.
-}
-
-if [ $TARGET == 'x86_64' ]; then
-  ABI=x86_64
-  CPU=x86_64
-  ARCH=x86_64
-  PREFIX=`pwd`/../jni/openssl-android/x86_64
-  build_one
-fi
-
-if [ $TARGET == 'arm64-v8a' ]; then
-  ABI=arm64-v8a
-  CPU=arm64-v8a
-  ARCH=arm64
-  PREFIX=`pwd`/../jni/openssl-android/arm64-v8a
-  build_one
-fi
+    log "OpenSSL for $ABI -> $OUT_LIB and $OUT_INC"
+done

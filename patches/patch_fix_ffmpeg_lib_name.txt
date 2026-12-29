@@ -1,5 +1,5 @@
---- ./configure	2017-04-13 04:55:54.000000000 +0300
-+++ ./configure_fix	2017-05-02 00:27:55.241807220 +0300
+--- configure
++++ configure
 @@ -3302,10 +3302,10 @@
  SLIBSUF=".so"
  SLIBNAME='$(SLIBPREF)$(FULLNAME)$(SLIBSUF)'
