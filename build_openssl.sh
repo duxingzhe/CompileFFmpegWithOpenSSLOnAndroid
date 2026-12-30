@@ -5,7 +5,7 @@
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
-OPENSSL_VERSION="${OPENSSL_VERSION:-3.5.3}"
+OPENSSL_VERSION="${OPENSSL_VERSION:-4.1.1}"
 OPENSSL_URL="https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VERSION}/openssl-${OPENSSL_VERSION}.tar.gz"
 
 select_abis "${1:-}"
